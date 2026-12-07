@@ -64,22 +64,22 @@ module.exports = composeEnv([], {
     },
     /* (begin) This part of the file is referenced in `scripts/update-stream-name` */
     KIE_TOOLS_BUILD__streamName: {
-      default: "main",
+      default: "1.40.0",
       description: `Name of the release/development stream. E.g, 'main', or '10.0.x' etc. Useful for publishing "nightly" or "snapshot" artifacts. Created to reflect the Git branch name without coupling with Git itself.`,
     },
     /* (end) */
     QUARKUS_PLATFORM_version: {
-      default: "3.33.4.SP3-redhat-00001",
+      default: "3.33.4.SP4-redhat-00002",
       description: "Quarkus platform version to be used on dependency declaration.",
     },
     QUARKUS_version: {
-      default: "3.33.4.redhat-00005",
+      default: "3.33.4.redhat-00007",
       description:
         "Quarkus core version. May differ from QUARKUS_PLATFORM_version when the platform is rebuilt for a security patch but core libraries are not. Used for io.quarkus groupId artifacts (e.g. quarkus-jdbc-postgresql).",
     },
     /* (begin) This part of the file is referenced in `scripts/update-kogito-version` */
     KOGITO_RUNTIME_version: {
-      default: "1.40.0",
+      default: "9.107.0",
       description: "Kogito version to be used on dependency declaration.",
     },
     /* (end) */
