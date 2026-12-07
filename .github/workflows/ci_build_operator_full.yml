@@ -18,30 +18,26 @@
 #
 
 name: "CI :: Operator - E2E Test Suite"
-
 on:
   pull_request:
     branches: ["**"]
     types: [opened, reopened, ready_for_review, synchronize]
-
 env:
   TMPDIR: "/tmp"
   BUILD_ENV__accessErrorsLogFileAbsolutePath: "/tmp/build-env-access-errors.log"
-  KOGITO_RUNTIME_version: "111-SNAPSHOT"
-  KOGITO_RUNTIME_branch: "main"
+  KOGITO_RUNTIME_version: "9.107.0"
+  KOGITO_RUNTIME_branch: "9.107.x-prod"
   SONATAFLOW_QUARKUS_DEVUI_VERSION: "111-SNAPSHOT"
   SONATAFLOW_DEVMODE_IMAGE__sonataflowQuarkusDevUiVersion: "111-SNAPSHOT"
-  QUARKUS_PLATFORM_version: "3.33.4.SP3-redhat-00001"
-  QUARKUS_version: "3.33.4.redhat-00005"
-  QUARKUS_PLATFORM_GROUPID: "com.redhat.quarkus.platform"
+  QUARKUS_PLATFORM_version: "3.33.4.SP4-redhat-00002"
+  QUARKUS_version: "3.33.4.redhat-00007"
+  QUARKUS_PLATFORM_GROUPID: "io.quarkus"
   MAVEN_ARGS: "-B -s ${{ github.workspace }}/.github/supporting-files/ci/midstream-mvn-config/settings.xml"
   MAVEN_REPO_TOKEN: ${{ github.token }}
-
 permissions:
   packages: read
   pull-requests: write
   statuses: write
-
 jobs:
   run:
     if: |
@@ -60,31 +56,25 @@ jobs:
       - name: "Support longpaths"
         if: runner.os == 'Windows'
         run: git config --system core.longpaths true
-
       - name: "Checkout"
         uses: actions/checkout@v7
         with:
           ref: ${{ github.ref }}
           fetch-depth: 0
-
       - name: "Setup pnpm"
         uses: pnpm/action-setup@v6.1.1
         with:
           version: 10.34.4
-
       - name: "Setup Node"
         uses: actions/setup-node@v7
         with:
           node-version: 24.18.0
-
       - name: "Setup CI patterns"
         id: ci_patterns
         uses: ./.github/actions/setup-ci-patterns
-
       - name: "Setup environment"
         id: setup_env
         uses: ./.github/actions/setup-env
-
       - name: "Setup kie-tools"
         uses: ./.github/actions/setup-kie-tools
         with:
@@ -92,16 +82,13 @@ jobs:
           DEPS_BRANCHNAME: ${{ github.head_ref || env.KOGITO_RUNTIME_branch }}
           PNPM_FILTER: ""
           USE_OSL_ENV_CONFIG: false
-
       - name: Modify pom.xml of sonataflow-quarkus-devui
         run: python .github/supporting-files/ci/osl/pom-manipulation/inject-fmp-executions.py
-
       - name: "Use public kube-rbac-proxy image for operator e2e tests"
         shell: bash
         run: |
           sed -i "s|registry.redhat.io/openshift4/ose-kube-rbac-proxy@sha256:[a-f0-9]*|quay.io/openshift/origin-kube-rbac-proxy:4.22|g" \
             packages/sonataflow-operator/config/default/manager_auth_proxy_patch.yaml
-
       - name: "FULL → Build:Prod on Sonataflow Operator with all tests & images, runs also Operator e2e tests."
         shell: bash
         env:
@@ -129,7 +116,6 @@ jobs:
           MAVEN_OPTS: "-Xmx2g"
         run: >-
           eval "pnpm -r -F '@kie-tools/sonataflow-operator...' --workspace-concurrency=1 build:prod"
-
       - name: "Check tests result (`main` only)"
         if: always() && !cancelled() && steps.setup_env.conclusion == 'success'
         uses: actions/github-script@v9
@@ -147,7 +133,6 @@ jobs:
 
             const script = require("./scripts/check-junit-report-results/src/index.js");
             await script({ core, glob, patterns });
-
       - name: "Check build-env access errors log"
         if: always() && !cancelled() && steps.setup_env.conclusion == 'success'
         shell: bash
@@ -155,13 +140,11 @@ jobs:
           touch "$BUILD_ENV__accessErrorsLogFileAbsolutePath"
           cat "$BUILD_ENV__accessErrorsLogFileAbsolutePath"
           [ "0" == "$(cat "$BUILD_ENV__accessErrorsLogFileAbsolutePath" | wc -l | tr -d ' ')" ]
-
       - name: "Upload reports and artifacts"
         if: always() && !cancelled() && steps.setup_env.conclusion == 'success'
         uses: ./.github/actions/upload-ci-reports-and-artifacts
         with:
           partition_index: ${{ matrix.partition }}
-
       - name: "Print storage usage (after build)"
         if: always() && !cancelled()
         shell: bash
