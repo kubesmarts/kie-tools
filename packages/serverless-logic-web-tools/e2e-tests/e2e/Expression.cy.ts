@@ -32,9 +32,7 @@ describe("Serverless Logic Web Tools - Expression test", () => {
 
     it(`should check expression autocompletion in ${fileType} serverless workflow file`, () => {
       // open prepared sw file
-      cy.get("#upload-field").attachFile(`${filePath}`, {
-        subjectType: "drag-n-drop",
-      });
+      cy.get("#upload-field").selectFile(`fixtures/${filePath}`, { action: "drag-drop", force: true });
       cy.loadEditor();
 
       cy.getEditor().within(() => {
