@@ -10201,9 +10201,6 @@ importers:
       cypress:
         specifier: ^16.5.0
         version: 16.5.0
-      cypress-file-upload:
-        specifier: ^5.0.8
-        version: 5.0.8(cypress@16.5.0)
       cypress-iframe:
         specifier: ^1.0.1
         version: 1.0.1(@types/cypress@1.1.3)
