@@ -22,7 +22,7 @@ const controlOrMeta = Cypress.platform === "darwin" ? "Meta" : "Control";
 
 describe("Serverless Logic Web Tools - Try sample test", () => {
   // CYPRESS_E2E_TEST_GITHUB_TOKEN env. variable
-  const E2E_TEST_GITHUB_TOKEN = Cypress.env("E2E_TEST_GITHUB_TOKEN");
+  const E2E_TEST_GITHUB_TOKEN = (Cypress as any).expose?.("E2E_TEST_GITHUB_TOKEN");
 
   if (E2E_TEST_GITHUB_TOKEN) {
     beforeEach(() => {
