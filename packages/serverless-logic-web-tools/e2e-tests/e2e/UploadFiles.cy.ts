@@ -24,9 +24,9 @@ describe("Serverless Logic Web Tools - Upload files test", () => {
 
   it("should upload 2 files (JSON and YAML) and check editors and diagrams content", () => {
     // upload JSON and YAML files
-    cy.get("#upload-field").attachFile(
-      ["uploadFile/helloJsonWorkflow.sw.json", "uploadFile/helloYamlWorkflow.sw.yaml"],
-      { subjectType: "drag-n-drop" }
+    cy.get("#upload-field").selectFile(
+      ["fixtures/uploadFile/helloJsonWorkflow.sw.json", "fixtures/uploadFile/helloYamlWorkflow.sw.yaml"],
+      { action: "drag-drop", force: true }
     );
     cy.loadEditor();
 

@@ -17,7 +17,6 @@
  * under the License.
  */
 
-import "cypress-file-upload";
 import "cypress-iframe";
 import "./commands";
 import "cypress-real-events";
