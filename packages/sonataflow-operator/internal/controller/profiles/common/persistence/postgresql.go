@@ -240,7 +240,9 @@ func MapToPersistencePostgreSQL(platform *operatorapi.SonataFlowPlatform, defaul
 				serviceRef.SQLServiceOptions.DatabaseName = platform.Spec.Persistence.PostgreSQL.ServiceRef.DatabaseName
 			}
 
-			serviceRef.SQLServiceOptions.SSLMode = platform.Spec.Persistence.PostgreSQL.ServiceRef.SSLMode
+			if len(platform.Spec.Persistence.PostgreSQL.ServiceRef.SSLMode) > 0 {
+				serviceRef.SQLServiceOptions.SSLMode = platform.Spec.Persistence.PostgreSQL.ServiceRef.SSLMode
+			}
 
 			persistencePostgreSQL.ServiceRef = serviceRef
 		}

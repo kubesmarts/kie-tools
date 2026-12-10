@@ -1277,6 +1277,7 @@ spec:
                               description: |-
                                 SSL mode used to connect to the postgresql k8s service, applied to both the JDBC and the reactive datasources.
                                 When not set, each driver uses its own default.
+                                The reactive datasource validates the server certificate for any mode that enables SSL, so a private CA must be trusted.
                               enum:
                                 - disable
                                 - allow
@@ -1454,6 +1455,7 @@ spec:
                                       description: |-
                                         SSL mode used to connect to the postgresql k8s service, applied to both the JDBC and the reactive datasources.
                                         When not set, each driver uses its own default.
+                                        The reactive datasource validates the server certificate for any mode that enables SSL, so a private CA must be trusted.
                                       enum:
                                         - disable
                                         - allow
@@ -9946,6 +9948,7 @@ spec:
                                       description: |-
                                         SSL mode used to connect to the postgresql k8s service, applied to both the JDBC and the reactive datasources.
                                         When not set, each driver uses its own default.
+                                        The reactive datasource validates the server certificate for any mode that enables SSL, so a private CA must be trusted.
                                       enum:
                                         - disable
                                         - allow
@@ -20569,6 +20572,7 @@ spec:
                               description: |-
                                 SSL mode used to connect to the postgresql k8s service, applied to both the JDBC and the reactive datasources.
                                 When not set, each driver uses its own default.
+                                The reactive datasource validates the server certificate for any mode that enables SSL, so a private CA must be trusted.
                               enum:
                                 - disable
                                 - allow

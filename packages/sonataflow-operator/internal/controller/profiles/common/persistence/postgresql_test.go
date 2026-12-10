@@ -171,7 +171,7 @@ var _ = Describe("ConfigurePostgreSQLEnv", func() {
 			},
 			"jdbc:postgresql://my-service.my-namespace:5432/sonataflow?currentSchema=my-schema&sslmode=require",
 			"postgresql://my-service.my-namespace:5432/sonataflow?search_path=my-schema&sslmode=require"),
-		Entry("jdbcUrl is used as is",
+		Entry("jdbcUrl keeps its query params",
 			&operatorapi.PersistencePostgreSQL{
 				SecretRef: plaformPostgreSQLSecret,
 				JdbcUrl:   "jdbc:postgresql://host:5432/db?currentSchema=s&sslmode=verify-full",
