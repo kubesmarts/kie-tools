@@ -45,14 +45,14 @@ describe("Data Dictionary Test", () => {
     cy.ouiaId("add-them").click();
 
     cy.ouiaType("dd-type-item").should("have.length", 2);
-    cy.ouiaId("aaa", "dd-type-item")
+    cy.ouia("aaa", "dd-type-item")
       .should("be.visible")
       .within(() => {
         cy.ouia("string", "data-type-label").should("be.visible");
         cy.ouia("categorical", "data-optype-label").should("be.visible");
       });
 
-    cy.ouiaId("bbb", "dd-type-item")
+    cy.ouia("bbb", "dd-type-item")
       .should("be.visible")
       .within(() => {
         cy.ouia("string", "data-type-label").should("be.visible");
