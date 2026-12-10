@@ -20,6 +20,7 @@ package persistence
 import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	corev1 "k8s.io/api/core/v1"
 
 	operatorapi "github.com/apache/incubator-kie-tools/packages/sonataflow-operator/api/v1alpha08"
 )
@@ -113,6 +114,54 @@ var _ = Describe("RetrievePostgreSQLConfiguration", func() {
 	)
 })
 
+var _ = Describe("ConfigurePostgreSQLEnv", func() {
+	DescribeTable("datasource URLs",
+		func(postgresql *operatorapi.PersistencePostgreSQL, expectedJdbcURL, expectedReactiveURL string) {
+			env := ConfigurePostgreSQLEnv(postgresql, "my-schema", "my-namespace", true)
+			Expect(envValue(env, "QUARKUS_DATASOURCE_JDBC_URL")).To(Equal(expectedJdbcURL))
+			Expect(envValue(env, "QUARKUS_DATASOURCE_REACTIVE_URL")).To(Equal(expectedReactiveURL))
+		},
+		Entry("serviceRef without sslMode",
+			&operatorapi.PersistencePostgreSQL{
+				SecretRef:  plaformPostgreSQLSecret,
+				ServiceRef: &operatorapi.PostgreSQLServiceOptions{SQLServiceOptions: &operatorapi.SQLServiceOptions{Name: "my-service"}},
+			},
+			"jdbc:postgresql://my-service.my-namespace:5432/sonataflow?currentSchema=my-schema",
+			"postgresql://my-service.my-namespace:5432/sonataflow?search_path=my-schema"),
+		Entry("serviceRef with sslMode",
+			&operatorapi.PersistencePostgreSQL{
+				SecretRef:  plaformPostgreSQLSecret,
+				ServiceRef: &operatorapi.PostgreSQLServiceOptions{SQLServiceOptions: &operatorapi.SQLServiceOptions{Name: "my-service", SSLMode: "require"}},
+			},
+			"jdbc:postgresql://my-service.my-namespace:5432/sonataflow?currentSchema=my-schema&sslmode=require",
+			"postgresql://my-service.my-namespace:5432/sonataflow?search_path=my-schema&sslmode=require"),
+		Entry("jdbcUrl params are passed through to both URLs",
+			&operatorapi.PersistencePostgreSQL{
+				SecretRef: plaformPostgreSQLSecret,
+				JdbcUrl:   "jdbc:postgresql://host:5432/db?currentSchema=s&sslmode=verify-full",
+			},
+			"jdbc:postgresql://host:5432/db?currentSchema=s&sslmode=verify-full",
+			"postgresql://host:5432/db?search_path=s&sslmode=verify-full"),
+	)
+})
+
+var _ = Describe("MapToPersistencePostgreSQL", func() {
+	It("keeps the serviceRef sslMode", func() {
+		platform := &operatorapi.SonataFlowPlatform{
+			Spec: operatorapi.SonataFlowPlatformSpec{
+				Persistence: &operatorapi.PlatformPersistenceOptionsSpec{
+					PostgreSQL: &operatorapi.PlatformPersistencePostgreSQL{
+						SecretRef:  plaformPostgreSQLSecret,
+						ServiceRef: &operatorapi.SQLServiceOptions{Name: "my-service", SSLMode: "verify-full"},
+					},
+				},
+			},
+		}
+		env := ConfigurePostgreSQLEnv(MapToPersistencePostgreSQL(platform, "my-schema"), "my-schema", "my-namespace", false)
+		Expect(envValue(env, "QUARKUS_DATASOURCE_JDBC_URL")).To(HaveSuffix("&sslmode=verify-full"))
+	})
+})
+
 func buildPrimaryIsPostgreSQLWithJdbcUrl() *operatorapi.PersistenceOptionsSpec {
 	return &operatorapi.PersistenceOptionsSpec{
 		PostgreSQL: &operatorapi.PersistencePostgreSQL{
@@ -147,4 +196,13 @@ func buildPlatformIsPostgreSQLWithServiceRef() *operatorapi.PlatformPersistenceO
 			SecretRef:  plaformPostgreSQLSecret,
 		},
 	}
+}
+
+func envValue(env []corev1.EnvVar, name string) string {
+	for _, e := range env {
+		if e.Name == name {
+			return e.Value
+		}
+	}
+	return ""
 }

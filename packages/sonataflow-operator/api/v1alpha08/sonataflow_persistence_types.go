@@ -110,6 +110,12 @@ type SQLServiceOptions struct {
 	// Name of postgresql database to be used. Defaults to "sonataflow"
 	// +optional
 	DatabaseName string `json:"databaseName,omitempty"`
+	// SSL mode used to connect to the postgresql k8s service, applied to both the JDBC and the reactive datasources.
+	// When not set, each driver uses its own default.
+	// On the reactive datasource, modes that enable SSL validate the server certificate; verify-ca and verify-full also need trust options, and verify-full a hostname verification algorithm.
+	// +optional
+	// +kubebuilder:validation:Enum=disable;allow;prefer;require;verify-ca;verify-full
+	SSLMode string `json:"sslMode,omitempty"`
 }
 
 // PostgreSQLServiceOptions use k8s service to configure postgresql jdbc url.

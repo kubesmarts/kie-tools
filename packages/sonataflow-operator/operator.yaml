@@ -1273,6 +1273,19 @@ spec:
                               description: Port to use when connecting to the postgresql
                                 k8s service. Defaults to 5432.
                               type: integer
+                            sslMode:
+                              description: |-
+                                SSL mode used to connect to the postgresql k8s service, applied to both the JDBC and the reactive datasources.
+                                When not set, each driver uses its own default.
+                                On the reactive datasource, modes that enable SSL validate the server certificate; verify-ca and verify-full also need trust options, and verify-full a hostname verification algorithm.
+                              enum:
+                                - disable
+                                - allow
+                                - prefer
+                                - require
+                                - verify-ca
+                                - verify-full
+                              type: string
                           required:
                             - name
                           type: object
@@ -1438,6 +1451,19 @@ spec:
                                       description: Port to use when connecting to the
                                         postgresql k8s service. Defaults to 5432.
                                       type: integer
+                                    sslMode:
+                                      description: |-
+                                        SSL mode used to connect to the postgresql k8s service, applied to both the JDBC and the reactive datasources.
+                                        When not set, each driver uses its own default.
+                                        On the reactive datasource, modes that enable SSL validate the server certificate; verify-ca and verify-full also need trust options, and verify-full a hostname verification algorithm.
+                                      enum:
+                                        - disable
+                                        - allow
+                                        - prefer
+                                        - require
+                                        - verify-ca
+                                        - verify-full
+                                      type: string
                                   required:
                                     - name
                                   type: object
@@ -9918,6 +9944,19 @@ spec:
                                       description: Port to use when connecting to the
                                         postgresql k8s service. Defaults to 5432.
                                       type: integer
+                                    sslMode:
+                                      description: |-
+                                        SSL mode used to connect to the postgresql k8s service, applied to both the JDBC and the reactive datasources.
+                                        When not set, each driver uses its own default.
+                                        On the reactive datasource, modes that enable SSL validate the server certificate; verify-ca and verify-full also need trust options, and verify-full a hostname verification algorithm.
+                                      enum:
+                                        - disable
+                                        - allow
+                                        - prefer
+                                        - require
+                                        - verify-ca
+                                        - verify-full
+                                      type: string
                                   required:
                                     - name
                                   type: object
@@ -20529,6 +20568,19 @@ spec:
                               description: Port to use when connecting to the postgresql
                                 k8s service. Defaults to 5432.
                               type: integer
+                            sslMode:
+                              description: |-
+                                SSL mode used to connect to the postgresql k8s service, applied to both the JDBC and the reactive datasources.
+                                When not set, each driver uses its own default.
+                                On the reactive datasource, modes that enable SSL validate the server certificate; verify-ca and verify-full also need trust options, and verify-full a hostname verification algorithm.
+                              enum:
+                                - disable
+                                - allow
+                                - prefer
+                                - require
+                                - verify-ca
+                                - verify-full
+                              type: string
                           required:
                             - name
                           type: object

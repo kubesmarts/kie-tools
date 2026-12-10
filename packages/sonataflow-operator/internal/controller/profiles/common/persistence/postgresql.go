@@ -58,6 +58,9 @@ func ConfigurePostgreSQLEnv(postgresql *operatorapi.PersistencePostgreSQL, datab
 			databaseName = postgresql.ServiceRef.DatabaseName
 		}
 		dataSourceURL = fmt.Sprintf("jdbc:postgresql://%s.%s:%d/%s?currentSchema=%s", postgresql.ServiceRef.Name, databaseNamespace, dataSourcePort, databaseName, databaseSchema)
+		if len(postgresql.ServiceRef.SSLMode) > 0 {
+			dataSourceURL += "&sslmode=" + postgresql.ServiceRef.SSLMode
+		}
 	}
 	secretRef := corev1.LocalObjectReference{
 		Name: postgresql.SecretRef.Name,
@@ -235,6 +238,10 @@ func MapToPersistencePostgreSQL(platform *operatorapi.SonataFlowPlatform, defaul
 
 			if len(platform.Spec.Persistence.PostgreSQL.ServiceRef.DatabaseName) > 0 {
 				serviceRef.SQLServiceOptions.DatabaseName = platform.Spec.Persistence.PostgreSQL.ServiceRef.DatabaseName
+			}
+
+			if len(platform.Spec.Persistence.PostgreSQL.ServiceRef.SSLMode) > 0 {
+				serviceRef.SQLServiceOptions.SSLMode = platform.Spec.Persistence.PostgreSQL.ServiceRef.SSLMode
 			}
 
 			persistencePostgreSQL.ServiceRef = serviceRef
