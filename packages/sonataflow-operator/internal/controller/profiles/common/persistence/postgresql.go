@@ -59,7 +59,7 @@ func ConfigurePostgreSQLEnv(postgresql *operatorapi.PersistencePostgreSQL, datab
 		}
 		dataSourceURL = fmt.Sprintf("jdbc:postgresql://%s.%s:%d/%s?currentSchema=%s", postgresql.ServiceRef.Name, databaseNamespace, dataSourcePort, databaseName, databaseSchema)
 		if len(postgresql.ServiceRef.SSLMode) > 0 {
-			dataSourceURL = fmt.Sprintf("%s&sslmode=%s", dataSourceURL, postgresql.ServiceRef.SSLMode)
+			dataSourceURL += "&sslmode=" + postgresql.ServiceRef.SSLMode
 		}
 	}
 	secretRef := corev1.LocalObjectReference{

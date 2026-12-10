@@ -112,7 +112,7 @@ type SQLServiceOptions struct {
 	DatabaseName string `json:"databaseName,omitempty"`
 	// SSL mode used to connect to the postgresql k8s service, applied to both the JDBC and the reactive datasources.
 	// When not set, each driver uses its own default.
-	// The reactive datasource validates the server certificate for any mode that enables SSL, so a private CA must be trusted.
+	// On the reactive datasource, modes that enable SSL validate the server certificate; verify-ca and verify-full also need trust options, and verify-full a hostname verification algorithm.
 	// +optional
 	// +kubebuilder:validation:Enum=disable;allow;prefer;require;verify-ca;verify-full
 	SSLMode string `json:"sslMode,omitempty"`
