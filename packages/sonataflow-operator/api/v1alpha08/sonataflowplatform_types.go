@@ -73,6 +73,7 @@ type SonataFlowPlatformSpec struct {
 type PlatformEventingSpec struct {
 	// Broker to communicate with workflow deployment.  It can be the default broker when the workflow, Dataindex, or Jobservice does not have a sink or source specified.
 	// +optional
+	// +kubebuilder:validation:XValidation:rule="!has(self.ref) || !has(self.ref.__namespace__) || size(self.ref.__namespace__) == 0",message="cross-namespace references are not allowed: omit ref.namespace, the resource namespace is used"
 	// +operator-sdk:csv:customresourcedefinitions:type=spec,displayName="broker"
 	Broker *duckv1.Destination `json:"broker,omitempty"`
 }

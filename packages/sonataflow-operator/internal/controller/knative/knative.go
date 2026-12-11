@@ -22,6 +22,8 @@ package knative
 import (
 	"context"
 	"fmt"
+	"net"
+	"net/url"
 	"sort"
 	"strings"
 
@@ -190,6 +192,25 @@ func ValidateBroker(name, namespace string) (*eventingv1.Broker, error) {
 		return broker, nil
 	}
 	return nil, fmt.Errorf("broker %s in namespace %s is not ready", name, namespace)
+}
+
+// ValidateSinkURL rejects sink URLs that must never be targeted by the operator: non http(s) schemes, and IP literals
+// that are loopback, link-local (including cloud metadata endpoints) or unspecified.
+// Note: host names are not resolved, so this is a best-effort protection.
+func ValidateSinkURL(sinkURL *apis.URL) error {
+	if sinkURL == nil {
+		return fmt.Errorf("sink URL is empty")
+	}
+	if sinkURL.Scheme != "http" && sinkURL.Scheme != "https" {
+		return fmt.Errorf("sink URL scheme %q is not allowed, only http and https are supported", sinkURL.Scheme)
+	}
+	host := (*url.URL)(sinkURL).Hostname()
+	if ip := net.ParseIP(host); ip != nil {
+		if ip.IsLoopback() || ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() || ip.IsUnspecified() {
+			return fmt.Errorf("sink URL host %q is not allowed", host)
+		}
+	}
+	return nil
 }
 
 // GetBrokerClass returns the broker class for a Knative Eventing Broker.

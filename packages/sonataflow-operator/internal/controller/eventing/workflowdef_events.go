@@ -62,6 +62,8 @@ func GetWorkflowDefinitionEventsTargetURL(cli client.Client, workflow *operatora
 		// Workflow is connected via with knative eventing by using an operator managed SinkBinding.
 		if sinkURI, err := knative.GetSinkURI(*sink); err != nil {
 			return "", err
+		} else if err := knative.ValidateSinkURL(sinkURI); err != nil {
+			return "", fmt.Errorf("invalid sink for workflow: %s, namespace: %s : %v", workflow.Name, workflow.Namespace, err)
 		} else {
 			uri = sinkURI.String()
 		}
