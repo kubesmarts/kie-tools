@@ -102,6 +102,7 @@ type SQLServiceOptions struct {
 	// Name of the postgresql k8s service.
 	Name string `json:"name"`
 	// Namespace of the postgresql k8s service. Defaults to the SonataFlowPlatform's local namespace.
+	// +kubebuilder:validation:XValidation:rule="size(self) == 0",message="cross-namespace references are not allowed: omit namespace, the resource namespace is used"
 	// +optional
 	Namespace string `json:"namespace,omitempty"`
 	// Port to use when connecting to the postgresql k8s service. Defaults to 5432.

@@ -164,6 +164,7 @@ type SonataFlowSpec struct {
 	// Persistence defines the database persistence configuration for the workflow
 	Persistence *PersistenceOptionsSpec `json:"persistence,omitempty"`
 	// Sink describes the sinkBinding details of this SonataFlow instance.
+	// +kubebuilder:validation:XValidation:rule="!has(self.ref) || !has(self.ref.__namespace__) || size(self.ref.__namespace__) == 0",message="cross-namespace references are not allowed: omit ref.namespace, the resource namespace is used"
 	//+operator-sdk:csv:customresourcedefinitions:type=spec,displayName="sink"
 	Sink *duckv1.Destination `json:"sink,omitempty"`
 	// Sources describes the list of sources used to create triggers for events consumed by this SonataFlow instance.
@@ -172,6 +173,7 @@ type SonataFlowSpec struct {
 }
 
 // SonataFlowSourceSpec defines the desired state of a source used for trigger creation
+// +kubebuilder:validation:XValidation:rule="!has(self.ref) || !has(self.ref.__namespace__) || size(self.ref.__namespace__) == 0",message="cross-namespace references are not allowed: omit ref.namespace, the resource namespace is used"
 // +k8s:openapi-gen=true
 type SonataFlowSourceSpec struct {
 	// Defines the eventType to filter the events

@@ -38,6 +38,7 @@ type DataIndexServiceSpec struct {
 	ServiceSpec `json:",inline"`
 	// Defines the source where the Dataindex receives events from
 	// +optional
+	// +kubebuilder:validation:XValidation:rule="!has(self.ref) || !has(self.ref.__namespace__) || size(self.ref.__namespace__) == 0",message="cross-namespace references are not allowed: omit ref.namespace, the resource namespace is used"
 	Source *duckv1.Destination `json:"source,omitempty"`
 }
 
@@ -48,9 +49,11 @@ type JobServiceServiceSpec struct {
 	ServiceSpec `json:",inline"`
 	// Defines the sink where the Jobservice sends events to
 	// +optional
+	// +kubebuilder:validation:XValidation:rule="!has(self.ref) || !has(self.ref.__namespace__) || size(self.ref.__namespace__) == 0",message="cross-namespace references are not allowed: omit ref.namespace, the resource namespace is used"
 	Sink *duckv1.Destination `json:"sink,omitempty"`
 	// Defines the source where the Jobservice receives events from
 	// +optional
+	// +kubebuilder:validation:XValidation:rule="!has(self.ref) || !has(self.ref.__namespace__) || size(self.ref.__namespace__) == 0",message="cross-namespace references are not allowed: omit ref.namespace, the resource namespace is used"
 	Source *duckv1.Destination `json:"source,omitempty"`
 }
 
