@@ -44,6 +44,7 @@ import (
 	kubeutil "github.com/apache/incubator-kie-tools/packages/sonataflow-operator/utils/kubernetes"
 
 	"github.com/apache/incubator-kie-tools/packages/sonataflow-operator/api/v1alpha08"
+	"github.com/apache/incubator-kie-tools/packages/sonataflow-operator/internal/controller/knative"
 	"github.com/apache/incubator-kie-tools/packages/sonataflow-operator/test"
 	"github.com/apache/incubator-kie-tools/packages/sonataflow-operator/workflowproj"
 )
@@ -190,6 +191,8 @@ func TestMergePodSpecOverrideContainers(t *testing.T) {
 }
 
 func TestEnsureWorkflowSinkBindingWithWorkflowSinkIsCreated(t *testing.T) {
+	// the vet fixture declares its sink in the "default" namespace, which the administrator must authorize
+	t.Setenv(knative.AllowedReferenceNamespacesEnvVar, "default")
 	workflow := test.GetVetEventSonataFlow(t.Name())
 	plf := test.GetBasePlatform()
 	//On Kubernetes we want the service exposed in Dev with NodePort
@@ -378,6 +381,65 @@ func TestEnsureWorkflowTriggersWithWorkflowBrokerAreCreated(t *testing.T) {
 	assert.NotNil(t, trigger.Spec.Filter)
 	assert.Len(t, trigger.Spec.Filter.Attributes, 1)
 	assert.Equal(t, trigger.Spec.Filter.Attributes["type"], "events.vet.appointments")
+}
+
+func TestEnsureWorkflowTriggersCrossNamespaceBrokerRequiresAdministratorAuthorization(t *testing.T) {
+	const brokerNamespace = "broker-ns"
+	newWorkflow := func(t *testing.T) *v1alpha08.SonataFlow {
+		workflow := test.GetVetEventSonataFlow(t.Name())
+		workflow.Spec.Sources[0].Destination.Ref.Namespace = brokerNamespace
+		workflow.Spec.Sources[1].Destination.Ref.Namespace = brokerNamespace
+		broker1 := test.GetDefaultBroker(brokerNamespace)
+		broker1.Name = "broker-appointments-request"
+		broker2 := test.GetDefaultBroker(brokerNamespace)
+		broker2.Name = "broker-appointments"
+		cl := test.NewKogitoClientBuilderWithOpenShift().WithRuntimeObjects(workflow, broker1, broker2).Build()
+		utils.SetClient(cl)
+		return workflow
+	}
+
+	t.Run("a workflow can't create triggers in a namespace the administrator didn't allow", func(t *testing.T) {
+		t.Setenv(knative.AllowedReferenceNamespacesEnvVar, "")
+		workflow := newWorkflow(t)
+		triggers, err := TriggersCreator(workflow, test.GetBasePlatform())
+		assert.ErrorContains(t, err, "not allowed")
+		assert.Empty(t, triggers)
+	})
+
+	t.Run("the administrator can allow the namespace", func(t *testing.T) {
+		t.Setenv(knative.AllowedReferenceNamespacesEnvVar, brokerNamespace)
+		workflow := newWorkflow(t)
+		triggers, err := TriggersCreator(workflow, test.GetBasePlatform())
+		assert.NoError(t, err)
+		assert.Len(t, triggers, 2)
+		for _, trigger := range triggers {
+			assert.Equal(t, brokerNamespace, trigger.GetNamespace())
+		}
+	})
+
+	t.Run("the broker of the platform referred by a cluster platform needs no authorization", func(t *testing.T) {
+		// the reference is declared by the remote platform, so its owner namespace is the one of that platform
+		t.Setenv(knative.AllowedReferenceNamespacesEnvVar, "")
+		workflow := test.GetVetEventSonataFlow(t.Name())
+		workflow.Spec.Sources = nil
+		remote := test.GetBasePlatformWithBroker()
+		remote.Namespace = brokerNamespace
+		remote.Name = "remote"
+		remote.Spec.Eventing.Broker.Ref.Namespace = brokerNamespace
+		plf := test.GetBasePlatform()
+		plf.Status.ClusterPlatformRef = &v1alpha08.SonataFlowClusterPlatformRefStatus{
+			PlatformRef: v1alpha08.SonataFlowPlatformRef{Name: remote.Name, Namespace: remote.Namespace},
+		}
+		broker := test.GetDefaultBroker(brokerNamespace)
+		cl := test.NewKogitoClientBuilderWithOpenShift().WithRuntimeObjects(workflow, plf, remote, broker).Build()
+		utils.SetClient(cl)
+		triggers, err := TriggersCreator(workflow, plf)
+		assert.NoError(t, err)
+		assert.NotEmpty(t, triggers)
+		for _, trigger := range triggers {
+			assert.Equal(t, brokerNamespace, trigger.GetNamespace())
+		}
+	})
 }
 
 func TestEnsureWorkflowTriggersWithoutBrokerAreNotCreated(t *testing.T) {

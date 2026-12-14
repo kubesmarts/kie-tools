@@ -320,30 +320,35 @@ func SinkBindingCreator(workflow *operatorapi.SonataFlow, plf *operatorapi.Sonat
 	return sinkBinding, nil
 }
 
-func getBrokerRefFromPlatform(plf *operatorapi.SonataFlowPlatform, checkRemote bool) (*duckv1.KReference, error) {
+// getBrokerRefFromPlatform returns the broker reference configured in the platform, or in the remote platform referred
+// by the cluster platform, and the namespace of the platform that declared it (the broker reference owner).
+func getBrokerRefFromPlatform(plf *operatorapi.SonataFlowPlatform, checkRemote bool) (*duckv1.KReference, string, error) {
 	// check the local platform
 	if plf.Spec.Eventing != nil && plf.Spec.Eventing.Broker != nil && plf.Spec.Eventing.Broker.Ref != nil {
 		ref := plf.Spec.Eventing.Broker.Ref.DeepCopy()
 		if len(ref.Namespace) == 0 {
 			ref.Namespace = plf.Namespace // default to the platform namespace
 		}
-		return ref, nil
+		return ref, plf.Namespace, nil
 	}
 	// Check the cluster platform
 	if checkRemote && plf.Status.ClusterPlatformRef != nil && len(plf.Status.ClusterPlatformRef.PlatformRef.Name) > 0 {
 		platform := &operatorapi.SonataFlowPlatform{}
 		if err := utils.GetClient().Get(context.TODO(), types.NamespacedName{Namespace: plf.Status.ClusterPlatformRef.PlatformRef.Namespace, Name: plf.Status.ClusterPlatformRef.PlatformRef.Name}, platform); err != nil {
 			if errors.IsNotFound(err) {
-				return nil, nil
+				return nil, "", nil
 			}
-			return nil, err
+			return nil, "", err
 		}
 		return getBrokerRefFromPlatform(platform, false)
 	}
-	return nil, nil
+	return nil, "", nil
 }
 
-func getBrokerRefForEventType(eventType string, workflow *operatorapi.SonataFlow, plf *operatorapi.SonataFlowPlatform) (*duckv1.KReference, error) {
+// getBrokerRefForEventType returns the broker reference for the given event type, and the namespace of the resource
+// that declared it (the workflow, or the platform). The Trigger created for that reference can only be placed in
+// the broker namespace if that resource is allowed to reference it, see knative.ValidateReferenceNamespace.
+func getBrokerRefForEventType(eventType string, workflow *operatorapi.SonataFlow, plf *operatorapi.SonataFlowPlatform) (*duckv1.KReference, string, error) {
 	// Check the workflow
 	for _, source := range workflow.Spec.Sources {
 		if source.EventType == eventType {
@@ -351,7 +356,7 @@ func getBrokerRefForEventType(eventType string, workflow *operatorapi.SonataFlow
 			if len(ref.Namespace) == 0 {
 				ref.Namespace = workflow.Namespace // default to the workflow namespace
 			}
-			return ref, nil
+			return ref, workflow.Namespace, nil
 		}
 	}
 	// get the broker from the local platform or cluster platform
@@ -377,13 +382,18 @@ func TriggersCreator(workflow *operatorapi.SonataFlow, plf *operatorapi.SonataFl
 		if event.Kind == cncfmodel.EventKindProduced {
 			continue
 		}
-		brokerRef, err := getBrokerRefForEventType(event.Type, workflow, plf)
+		brokerRef, refOwnerNamespace, err := getBrokerRefForEventType(event.Type, workflow, plf)
 		if err != nil {
 			return nil, err
 		}
 		if brokerRef == nil || !knative.IsKnativeBroker(brokerRef) {
 			// No broker configured for the eventType. Skip and will not create trigger for it.
 			continue
+		}
+		// The operator creates the Trigger with its own privileges, so it must not create it in a namespace that
+		// the owner of the reference isn't allowed to reach.
+		if err := knative.ValidateReferenceNamespace(brokerRef.Namespace, refOwnerNamespace); err != nil {
+			return nil, err
 		}
 		if _, err := knative.ValidateBroker(brokerRef.Name, brokerRef.Namespace); err != nil {
 			return nil, err

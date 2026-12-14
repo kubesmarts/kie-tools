@@ -715,6 +715,14 @@ func (d *DataIndexHandler) GenerateKnativeResources(platform *operatorapi.Sonata
 	}
 	var brokerObject *eventingv1.Broker
 	var err error
+	// the operator creates the Triggers with its own privileges, the platform must be allowed to reference the namespace
+	if err = knative.ValidateReferenceNamespace(namespace, platform.Namespace); err != nil {
+		return nil, &corev1.Event{
+			Type:    corev1.EventTypeWarning,
+			Reason:  WaitingKnativeEventing,
+			Message: fmt.Sprintf("%s for service: %s", err.Error(), d.GetServiceName()),
+		}, err
+	}
 	if brokerObject, err = knative.ValidateBroker(brokerName, namespace); err != nil {
 		event := &corev1.Event{
 			Type:    corev1.EventTypeWarning,
@@ -770,6 +778,14 @@ func (j *JobServiceHandler) GenerateKnativeResources(platform *operatorapi.Sonat
 		}
 		var brokerObject *eventingv1.Broker
 		var err error
+		// the operator creates the Triggers with its own privileges, the platform must be allowed to reference the namespace
+		if err = knative.ValidateReferenceNamespace(namespace, platform.Namespace); err != nil {
+			return nil, &corev1.Event{
+				Type:    corev1.EventTypeWarning,
+				Reason:  WaitingKnativeEventing,
+				Message: fmt.Sprintf("%s for service: %s", err.Error(), j.GetServiceName()),
+			}, err
+		}
 		if brokerObject, err = knative.ValidateBroker(brokerName, namespace); err != nil {
 			event := &corev1.Event{
 				Type:    corev1.EventTypeWarning,
@@ -838,6 +854,15 @@ func (j *JobServiceHandler) GenerateKnativeResources(platform *operatorapi.Sonat
 		resultObjs = append(resultObjs, jobDeleteTrigger)
 	}
 	if sink != nil {
+		if sink.Ref != nil {
+			if err := knative.ValidateReferenceNamespace(sink.Ref.Namespace, platform.Namespace); err != nil {
+				return nil, &corev1.Event{
+					Type:    corev1.EventTypeWarning,
+					Reason:  WaitingKnativeEventing,
+					Message: fmt.Sprintf("%s for service: %s", err.Error(), j.GetServiceName()),
+				}, err
+			}
+		}
 		sinkBinding := &sourcesv1.SinkBinding{
 			ObjectMeta: metav1.ObjectMeta{
 				Name:      fmt.Sprintf("%s-jobs-service-sb", platform.Name),
