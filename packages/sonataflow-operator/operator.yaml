@@ -1213,11 +1213,6 @@ spec:
                             from Ref.
                           type: string
                       type: object
-                      x-kubernetes-validations:
-                        - message: "cross-namespace references are not allowed: omit ref.namespace,
-                            the resource namespace is used"
-                          rule: "!has(self.ref) || !has(self.ref.__namespace__) || size(self.ref.__namespace__)
-                            == 0"
                   type: object
                 monitoring:
                   description: Settings for Prometheus monitoring
@@ -1274,10 +1269,6 @@ spec:
                               description: Namespace of the postgresql k8s service.
                                 Defaults to the SonataFlowPlatform's local namespace.
                               type: string
-                              x-kubernetes-validations:
-                                - message: "cross-namespace references are not allowed:
-                                    omit namespace, the resource namespace is used"
-                                  rule: size(self) == 0
                             port:
                               description: Port to use when connecting to the postgresql
                                 k8s service. Defaults to 5432.
@@ -1443,11 +1434,6 @@ spec:
                                       description: Namespace of the postgresql k8s service.
                                         Defaults to the SonataFlowPlatform's local namespace.
                                       type: string
-                                      x-kubernetes-validations:
-                                        - message: "cross-namespace references are not
-                                            allowed: omit namespace, the resource namespace
-                                            is used"
-                                          rule: size(self) == 0
                                     port:
                                       description: Port to use when connecting to the
                                         postgresql k8s service. Defaults to 5432.
@@ -9859,11 +9845,6 @@ spec:
                                 retrieved from Ref.
                               type: string
                           type: object
-                          x-kubernetes-validations:
-                            - message: "cross-namespace references are not allowed: omit
-                                ref.namespace, the resource namespace is used"
-                              rule: "!has(self.ref) || !has(self.ref.__namespace__) ||
-                                size(self.ref.__namespace__) == 0"
                       type: object
                     jobService:
                       description: "Deploys the Job service for use by workflows without
@@ -9933,11 +9914,6 @@ spec:
                                       description: Namespace of the postgresql k8s service.
                                         Defaults to the SonataFlowPlatform's local namespace.
                                       type: string
-                                      x-kubernetes-validations:
-                                        - message: "cross-namespace references are not
-                                            allowed: omit namespace, the resource namespace
-                                            is used"
-                                          rule: size(self) == 0
                                     port:
                                       description: Port to use when connecting to the
                                         postgresql k8s service. Defaults to 5432.
@@ -18349,11 +18325,6 @@ spec:
                                 retrieved from Ref.
                               type: string
                           type: object
-                          x-kubernetes-validations:
-                            - message: "cross-namespace references are not allowed: omit
-                                ref.namespace, the resource namespace is used"
-                              rule: "!has(self.ref) || !has(self.ref.__namespace__) ||
-                                size(self.ref.__namespace__) == 0"
                         source:
                           description: Defines the source where the Jobservice receives
                             events from
@@ -18415,11 +18386,6 @@ spec:
                                 retrieved from Ref.
                               type: string
                           type: object
-                          x-kubernetes-validations:
-                            - message: "cross-namespace references are not allowed: omit
-                                ref.namespace, the resource namespace is used"
-                              rule: "!has(self.ref) || !has(self.ref.__namespace__) ||
-                                size(self.ref.__namespace__) == 0"
                       type: object
                   type: object
               type: object
@@ -20559,10 +20525,6 @@ spec:
                               description: Namespace of the postgresql k8s service.
                                 Defaults to the SonataFlowPlatform's local namespace.
                               type: string
-                              x-kubernetes-validations:
-                                - message: "cross-namespace references are not allowed:
-                                    omit namespace, the resource namespace is used"
-                                  rule: size(self) == 0
                             port:
                               description: Port to use when connecting to the postgresql
                                 k8s service. Defaults to 5432.
@@ -28926,11 +28888,6 @@ spec:
                         will be resolved using the base URI retrieved from Ref.
                       type: string
                   type: object
-                  x-kubernetes-validations:
-                    - message: "cross-namespace references are not allowed: omit ref.namespace,
-                        the resource namespace is used"
-                      rule: "!has(self.ref) || !has(self.ref.__namespace__) || size(self.ref.__namespace__)
-                        == 0"
                 sources:
                   description: Sources describes the list of sources used to create
                     triggers for events consumed by this SonataFlow instance.
@@ -28999,11 +28956,6 @@ spec:
                     required:
                       - eventType
                     type: object
-                    x-kubernetes-validations:
-                      - message: "cross-namespace references are not allowed: omit ref.namespace,
-                          the resource namespace is used"
-                        rule: "!has(self.ref) || !has(self.ref.__namespace__) || size(self.ref.__namespace__)
-                          == 0"
                   type: array
               required:
                 - flow
