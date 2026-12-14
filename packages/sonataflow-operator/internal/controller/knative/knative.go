@@ -22,6 +22,9 @@ package knative
 import (
 	"context"
 	"fmt"
+	"net"
+	"net/url"
+	"os"
 	"sort"
 	"strings"
 
@@ -80,6 +83,11 @@ const (
 	KafkaKnativeEventingDeliveryOrderOrdered = "ordered"
 	workflowContainer                        = "workflow"
 )
+
+// AllowedReferenceNamespacesEnvVar is the operator environment variable where the cluster administrator lists, as a
+// comma separated list, the namespaces that custom resources living in other namespaces are allowed to reference
+// for Knative Brokers. By default only references to the own namespace of the custom resource are allowed.
+const AllowedReferenceNamespacesEnvVar = "SONATAFLOW_ALLOWED_REFERENCE_NAMESPACES"
 
 // noOpTracker no operations tracker for querying operations based on resolver.URIResolver, that don't require any
 // resource tracking but only resolving the URL.
@@ -177,6 +185,34 @@ func getDestinationWithNamespace(dest *duckv1.Destination, namespace string) *du
 	return dest
 }
 
+// IsNamespaceAllowedForReference returns true if a reference declared by a custom resource living in ownerNamespace
+// can point to resources in targetNamespace. That is the case when both namespaces are equal, or when the cluster
+// administrator explicitly listed targetNamespace in the AllowedReferenceNamespacesEnvVar environment variable of the
+// operator. Users can't change that variable, so a custom resource can't authorize itself.
+func IsNamespaceAllowedForReference(targetNamespace, ownerNamespace string) bool {
+	if len(targetNamespace) == 0 || targetNamespace == ownerNamespace {
+		return true
+	}
+	for _, ns := range strings.Split(os.Getenv(AllowedReferenceNamespacesEnvVar), ",") {
+		if ns = strings.TrimSpace(ns); len(ns) > 0 && ns == targetNamespace {
+			return true
+		}
+	}
+	return false
+}
+
+// ValidateReferenceNamespace returns an error if a reference declared by a custom resource living in ownerNamespace
+// can't point to targetNamespace. See IsNamespaceAllowedForReference.
+// The operator acts with its own cluster-wide privileges, so this prevents users from making it create or read
+// resources in namespaces they have no access to. The error never tells whether the target exists.
+func ValidateReferenceNamespace(targetNamespace, ownerNamespace string) error {
+	if IsNamespaceAllowedForReference(targetNamespace, ownerNamespace) {
+		return nil
+	}
+	return fmt.Errorf("references from namespace %s to namespace %s are not allowed, ask the cluster administrator to add it to %s",
+		ownerNamespace, targetNamespace, AllowedReferenceNamespacesEnvVar)
+}
+
 func ValidateBroker(name, namespace string) (*eventingv1.Broker, error) {
 	broker := &eventingv1.Broker{}
 	if err := utils.GetClient().Get(context.TODO(), types.NamespacedName{Name: name, Namespace: namespace}, broker); err != nil {
@@ -190,6 +226,25 @@ func ValidateBroker(name, namespace string) (*eventingv1.Broker, error) {
 		return broker, nil
 	}
 	return nil, fmt.Errorf("broker %s in namespace %s is not ready", name, namespace)
+}
+
+// ValidateSinkURL rejects sink URLs that must never be targeted by the operator: non http(s) schemes, and IP literals
+// that are loopback, link-local (including cloud metadata endpoints) or unspecified.
+// Note: host names are not resolved, so this is a best-effort protection.
+func ValidateSinkURL(sinkURL *apis.URL) error {
+	if sinkURL == nil {
+		return fmt.Errorf("sink URL is empty")
+	}
+	if sinkURL.Scheme != "http" && sinkURL.Scheme != "https" {
+		return fmt.Errorf("sink URL scheme %q is not allowed, only http and https are supported", sinkURL.Scheme)
+	}
+	host := (*url.URL)(sinkURL).Hostname()
+	if ip := net.ParseIP(host); ip != nil {
+		if ip.IsLoopback() || ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() || ip.IsUnspecified() {
+			return fmt.Errorf("sink URL host %q is not allowed", host)
+		}
+	}
+	return nil
 }
 
 // GetBrokerClass returns the broker class for a Knative Eventing Broker.
@@ -206,19 +261,31 @@ func IsKafkaBroker(brokerClass string) bool {
 	return strings.Contains(brokerClass, "Kafka")
 }
 
+// getValidatedDestination defaults the destination namespace to the namespace of the resource that declares it,
+// and verifies that the declaring resource is allowed to reference that namespace.
+func getValidatedDestination(dest *duckv1.Destination, ownerNamespace string) (*duckv1.Destination, error) {
+	dest = getDestinationWithNamespace(dest, ownerNamespace)
+	if dest != nil && dest.Ref != nil {
+		if err := ValidateReferenceNamespace(dest.Ref.Namespace, ownerNamespace); err != nil {
+			return nil, err
+		}
+	}
+	return dest, nil
+}
+
 func GetWorkflowSink(workflow *operatorapi.SonataFlow, pl *operatorapi.SonataFlowPlatform) (*duckv1.Destination, error) {
 	if workflow == nil {
 		return nil, nil
 	}
 	if workflow.Spec.Sink != nil {
-		return getDestinationWithNamespace(workflow.Spec.Sink, workflow.Namespace), nil
+		return getValidatedDestination(workflow.Spec.Sink, workflow.Namespace)
 	}
 	if pl == nil {
 		return nil, nil
 	}
 	if pl.Spec.Eventing != nil && pl.Spec.Eventing.Broker != nil {
 		// no sink defined in the workflow, use the platform broker
-		return getDestinationWithNamespace(pl.Spec.Eventing.Broker, pl.Namespace), nil
+		return getValidatedDestination(pl.Spec.Eventing.Broker, pl.Namespace)
 	}
 	// Find the remote platform referred by the cluster platform
 	platform, err := GetRemotePlatform(pl)
@@ -226,7 +293,7 @@ func GetWorkflowSink(workflow *operatorapi.SonataFlow, pl *operatorapi.SonataFlo
 		return nil, err
 	}
 	if platform != nil && platform.Spec.Eventing != nil && platform.Spec.Eventing.Broker != nil {
-		return getDestinationWithNamespace(platform.Spec.Eventing.Broker, platform.Namespace), nil
+		return getValidatedDestination(platform.Spec.Eventing.Broker, platform.Namespace)
 	}
 	return nil, nil
 }

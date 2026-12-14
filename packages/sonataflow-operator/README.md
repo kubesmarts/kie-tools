@@ -66,6 +66,54 @@ Please see the module's [README file](container-builder/README.md).
 
 Please see the module's [README file](workflowproj/README.md).
 
+## Security considerations for multi-tenant clusters
+
+### OLM role aggregation (RHSB-2026-022, CVE-2026-133354)
+
+When the operator is installed through OLM v0 (OLM Classic), OLM generates `admin`, `edit` and `view` ClusterRoles for
+every CRD listed under `customresourcedefinitions.owned` in the ClusterServiceVersion and aggregates them into the
+cluster's default `admin` and `edit` ClusterRoles. Any user holding the default `edit` or `admin` role in **any**
+namespace therefore gets create, update and delete rights on the namespaced SonataFlow resources (`SonataFlow`,
+`SonataFlowPlatform` and `SonataFlowBuild`) without being granted them explicitly. `SonataFlowClusterPlatform` is
+cluster-scoped and can't be reached this way. OLM v1 doesn't aggregate roles and isn't affected.
+
+The operator acts on those resources with its own cluster-wide privileges. Some fields let a resource point to another
+namespace, for example `spec.sources[].ref.namespace` in a `SonataFlow`, or `spec.eventing.broker.ref.namespace`,
+`spec.services.dataIndex.source.ref.namespace` and `spec.services.jobService.source.ref.namespace` in a
+`SonataFlowPlatform`. When such a reference points to a Knative Broker, the operator creates a Knative `Trigger` in the
+Broker's namespace, which delivers that Broker's events to the workflow of the user who created the resource. The
+operator doesn't check whether that user has access to the Broker's namespace. On a cluster where untrusted users hold
+`edit` or `admin` in their own namespaces, this exposes events of other tenants.
+
+Cluster administrators of multi-tenant clusters should:
+
+1. **Disable OLM v0 role aggregation**, as described in the Red Hat bulletin, and review the existing RoleBindings that
+   rely on the default `admin`, `edit` and `view` roles before doing it:
+
+   ```yaml
+   apiVersion: operators.coreos.com/v1
+   kind: OLMConfig
+   metadata:
+     name: cluster
+   spec:
+     features:
+       roleAggregation:
+         disable: true
+   ```
+
+   Clusters created from a fixed OpenShift release have aggregation disabled by default. Existing clusters keep it
+   enabled until this resource is applied.
+
+2. **Grant access to the SonataFlow API explicitly** to the users and groups that need it, with a `Role` or
+   `RoleBinding` on the `sonataflow.org` API group. Don't grant it on `sonataflowbuilds`: that resource is created and
+   managed by the operator. If some automation can't be changed, `enableAPIs` in the `OLMConfig` can keep the
+   aggregation for specific kinds in the `sonataflow.org` group only.
+
+3. **Restrict who can create `SonataFlow` and `SonataFlowPlatform` resources** to trusted users while the operator can
+   create Triggers in any namespace. If tenants must be allowed to create them, enforce with an admission policy
+   (for example a `ValidatingAdmissionPolicy` or Kyverno) that `ref.namespace` is empty or equals
+   `metadata.namespace` in the fields listed above.
+
 ## Development and Contributions
 
 Contributing is easy, just take a look at our [contributors](docs/CONTRIBUTING.md)'guide.
