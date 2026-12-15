@@ -42,7 +42,7 @@ module.exports = composeEnv([rootEnv, redHatEnv, sonataflowOperatorEnv], {
     },
     OSL_OPERATOR_BUNDLE__proxyImage: {
       default:
-        "registry.redhat.io/openshift4/ose-kube-rbac-proxy@sha256:09dd98dddb689e0ec546d52c360ced5b2e2592211880761b454e98ab503e3eef",
+        "registry.redhat.io/openshift4/ose-kube-rbac-proxy@sha256:ba01024eb4da1a3157d66a89b76134ad9581f7eee9025d3d5cef5b898f13fb0a",
       description: "Internal proxy image for the Operator Manager Proxy Pod. Must come from a valid Red Hat registry.",
     },
     OSL_OPERATOR_BUNDLE__namespace: {
