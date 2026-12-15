@@ -297,7 +297,7 @@ spec:
       name: IMAGE_LOGIC_SWF_DEVMODE
     - image: registry.redhat.io/openshift-serverless-1/logic-swf-builder-rhel9:1.35.0
       name: IMAGE_LOGIC_SWF_BUILDER
-    - image: registry.redhat.io/openshift4/ose-kube-rbac-proxy@sha256:ef471676dc66764f5cdf30a1547260c5271cc241154b4af70adae5040abab9bb
+    - image: registry.redhat.io/openshift4/ose-kube-rbac-proxy@sha256:ba01024eb4da1a3157d66a89b76134ad9581f7eee9025d3d5cef5b898f13fb0a
       name: IMAGE_KUBE_RBAC_PROXY
   replaces: logic-operator.v0.0.0
   version: 0.0.0
