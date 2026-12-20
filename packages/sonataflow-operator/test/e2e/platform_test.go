@@ -434,12 +434,12 @@ var _ = Describe("Platform Use Cases :: ", Label("platform"), Ordered, func() {
 		cmd = exec.Command("kubectl", "get", "sonataflowplatform", "sonataflow-platform", "-n", targetNamespace, "-ojsonpath={.status.triggers}")
 		output, err = utils.Run(cmd)
 		Expect(err).NotTo(HaveOccurred())
-		var triggers []operatorapi.SonataFlowPlatformTriggerRef
-		err = json.Unmarshal(output, &triggers)
-		Expect(err).NotTo(HaveOccurred())
 		if brokerInAnotherNamespace {
-			Expect(triggers).To(BeEmpty())
+			Expect(output).To(BeEmpty())
 		} else {
+			var triggers []operatorapi.SonataFlowPlatformTriggerRef
+			err = json.Unmarshal(output, &triggers)
+			Expect(err).NotTo(HaveOccurred())
 			Expect(verifyTrigger(triggers, "data-index-process-error-", constants.KogitoProcessInstancesEventsPath, brokerNamespace, brokerName)).NotTo(HaveOccurred())
 			Expect(verifyTrigger(triggers, "data-index-process-node-", constants.KogitoProcessInstancesEventsPath, brokerNamespace, brokerName)).NotTo(HaveOccurred())
 			Expect(verifyTrigger(triggers, "data-index-process-state-", constants.KogitoProcessInstancesEventsPath, brokerNamespace, brokerName)).NotTo(HaveOccurred())
@@ -471,11 +471,12 @@ var _ = Describe("Platform Use Cases :: ", Label("platform"), Ordered, func() {
 		cmd = exec.Command("kubectl", "get", "sonataflow", prebuiltWorkflows.CallBack.Name, "-n", targetNamespace, "-ojsonpath={.status.triggers}")
 		output, err = utils.Run(cmd)
 		Expect(err).NotTo(HaveOccurred())
-		err = json.Unmarshal(output, &triggers)
-		Expect(err).NotTo(HaveOccurred())
 		if brokerInAnotherNamespace {
-			Expect(triggers).To(BeEmpty())
+			Expect(output).To(BeEmpty())
 		} else {
+			var triggers []operatorapi.SonataFlowPlatformTriggerRef
+			err = json.Unmarshal(output, &triggers)
+			Expect(err).NotTo(HaveOccurred())
 			Expect(verifyTrigger(triggers, prebuiltWorkflows.CallBack.Name, "", brokerNamespace, brokerName)).NotTo(HaveOccurred())
 		}
 		Expect(verifySinkBinding(fmt.Sprintf("%s-sb", prebuiltWorkflows.CallBack.Name), targetNamespace, brokerName)).NotTo(HaveOccurred())
