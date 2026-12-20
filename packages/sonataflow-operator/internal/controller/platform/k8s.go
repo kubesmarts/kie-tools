@@ -71,6 +71,8 @@ func (action *serviceAction) CanHandle(platform *operatorapi.SonataFlowPlatform)
 }
 
 func (action *serviceAction) Handle(ctx context.Context, platform *operatorapi.SonataFlowPlatform) (*operatorapi.SonataFlowPlatform, *corev1.Event, error) {
+	knative.LogLegacyPlatformTriggers(platform)
+
 	// Refresh applied configuration
 	if err := CreateOrUpdateWithDefaults(ctx, platform, false); err != nil {
 		return nil, nil, err

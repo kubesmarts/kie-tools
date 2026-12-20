@@ -55,6 +55,8 @@ type KnativeEventingHandler interface {
 func (k knativeObjectManager) Ensure(ctx context.Context, workflow *operatorapi.SonataFlow) ([]client.Object, error) {
 	var objs []client.Object
 
+	knative.LogLegacyWorkflowTriggers(workflow)
+
 	knativeAvail, err := knative.GetKnativeAvailability(k.Cfg)
 	if err != nil {
 		klog.V(log.I).InfoS("Error checking Knative Eventing: %v", err)
