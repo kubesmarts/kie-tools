@@ -35,6 +35,7 @@ import (
 	"k8s.io/apimachinery/pkg/util/intstr"
 	eventingv1 "knative.dev/eventing/pkg/apis/eventing/v1"
 	sourcesv1 "knative.dev/eventing/pkg/apis/sources/v1"
+	duckv1 "knative.dev/pkg/apis/duck/v1"
 	"knative.dev/pkg/kmeta"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
@@ -274,9 +275,9 @@ func TestEnsureWorkflowTriggersWithPlatformBrokerAreCreated(t *testing.T) {
 	workflow.Spec.Sink = nil
 	workflow.Spec.Sources = nil
 	plf := test.GetBasePlatformWithBroker()
-	plf.Namespace = "platform-namespace"
-	plf.Spec.Eventing.Broker.Ref.Namespace = plf.Namespace
-	broker := test.GetDefaultBroker(plf.Namespace)
+	plf.Namespace = workflow.Namespace
+	plf.Spec.Eventing.Broker.Ref.Namespace = workflow.Namespace
+	broker := test.GetDefaultBroker(workflow.Namespace)
 
 	// Create a fake client to mock API calls.
 	cl := test.NewKogitoClientBuilderWithOpenShift().WithRuntimeObjects(workflow, broker).WithStatusSubresource(workflow, broker).Build()
@@ -299,7 +300,7 @@ func TestEnsureWorkflowTriggersWithPlatformBrokerAreCreated(t *testing.T) {
 		"app.kubernetes.io/version":         version.GetImageTagVersion(),
 		"app.kubernetes.io/component":       "serverless-workflow",
 		"app.kubernetes.io/managed-by":      "sonataflow-operator"})
-	assert.Equal(t, trigger.Namespace, plf.Namespace) //trigger should be in the platform namespace
+	assert.Equal(t, trigger.Namespace, workflow.Namespace) //trigger should be in the workflow namespace
 	assert.Equal(t, trigger.Spec.Broker, "default")
 	assert.NotNil(t, trigger.Spec.Filter)
 	assert.Len(t, trigger.Spec.Filter.Attributes, 1)
@@ -317,11 +318,112 @@ func TestEnsureWorkflowTriggersWithPlatformBrokerAreCreated(t *testing.T) {
 		"app.kubernetes.io/instance":        "vet",
 		"app.kubernetes.io/component":       "serverless-workflow",
 		"app.kubernetes.io/managed-by":      "sonataflow-operator"})
-	assert.Equal(t, trigger.Namespace, plf.Namespace) //trigger should be in the platform namespace
+	assert.Equal(t, trigger.Namespace, workflow.Namespace) //trigger should be in the workflow namespace
 	assert.Equal(t, trigger.Spec.Broker, "default")
 	assert.NotNil(t, trigger.Spec.Filter)
 	assert.Len(t, trigger.Spec.Filter.Attributes, 1)
 	assert.Equal(t, trigger.Spec.Filter.Attributes["type"], "events.vet.appointments")
+}
+
+func TestEnsureWorkflowTriggersWithPlatformBrokerInDifferentNamespaceAreNotCreated(t *testing.T) {
+	workflow := test.GetVetEventSonataFlow(t.Name())
+	workflow.Spec.Sink = nil
+	workflow.Spec.Sources = nil
+	plf := test.GetBasePlatformWithBroker()
+	plf.Namespace = "platform-namespace"
+	plf.Spec.Eventing.Broker.Ref.Namespace = plf.Namespace
+	broker := test.GetDefaultBroker(plf.Namespace)
+
+	// Create a fake client to mock API calls.
+	cl := test.NewKogitoClientBuilderWithOpenShift().WithRuntimeObjects(workflow, broker).WithStatusSubresource(workflow, broker).Build()
+	utils.SetClient(cl)
+
+	triggers, err := TriggersCreator(workflow, plf)
+	assert.NoError(t, err)
+	assert.Empty(t, triggers)
+}
+
+func TestEnsureWorkflowTriggersWithWorkflowSourcesInDifferentNamespaceAreNotCreated(t *testing.T) {
+	workflow := test.GetVetEventSonataFlow(t.Name())
+	workflow.Spec.Sources[0].Destination.Ref.Namespace = "foreign-namespace-1"
+	workflow.Spec.Sources[1].Destination.Ref.Namespace = "foreign-namespace-2"
+	plf := test.GetBasePlatform() // No broker defined in the platform
+	broker1 := test.GetDefaultBroker("foreign-namespace-1")
+	broker1.Name = "broker-appointments-request"
+	broker2 := test.GetDefaultBroker("foreign-namespace-2")
+	broker2.Name = "broker-appointments"
+
+	cl := test.NewKogitoClientBuilderWithOpenShift().WithRuntimeObjects(workflow, plf, broker1, broker2).WithStatusSubresource(workflow, plf, broker1, broker2).Build()
+	utils.SetClient(cl)
+
+	triggers, err := TriggersCreator(workflow, plf)
+	assert.NoError(t, err)
+	assert.Empty(t, triggers)
+}
+
+func TestEnsureWorkflowTriggersWithClusterPlatformBrokerInDifferentNamespaceAreNotCreated(t *testing.T) {
+	workflow := test.GetVetEventSonataFlow(t.Name())
+	workflow.Spec.Sink = nil
+	workflow.Spec.Sources = nil
+
+	// Local platform refers to remote platform in another namespace
+	plf := test.GetBasePlatform()
+	plf.Namespace = workflow.Namespace
+	plf.Status.ClusterPlatformRef = &v1alpha08.SonataFlowClusterPlatformRefStatus{
+		PlatformRef: v1alpha08.SonataFlowPlatformRef{
+			Name:      "remote-platform",
+			Namespace: "remote-namespace",
+		},
+	}
+
+	remotePlf := test.GetBasePlatformWithBroker()
+	remotePlf.Name = "remote-platform"
+	remotePlf.Namespace = "remote-namespace"
+	remotePlf.Spec.Eventing.Broker.Ref.Namespace = "remote-namespace"
+	remotePlf.Spec.Eventing.Broker.Ref.Name = "remote-broker"
+
+	broker := test.GetDefaultBroker("remote-namespace")
+	broker.Name = "remote-broker"
+
+	cl := test.NewKogitoClientBuilderWithOpenShift().WithRuntimeObjects(workflow, plf, remotePlf, broker).WithStatusSubresource(workflow, plf, remotePlf, broker).Build()
+	utils.SetClient(cl)
+
+	// Triggers should be skipped because broker is in remote-namespace != workflow.Namespace
+	triggers, err := TriggersCreator(workflow, plf)
+	assert.NoError(t, err)
+	assert.Empty(t, triggers)
+
+	// SinkBinding should still be created in workflow.Namespace pointing to the remote broker
+	sinkBindingObj, err := SinkBindingCreator(workflow, plf)
+	assert.NoError(t, err)
+	assert.NotNil(t, sinkBindingObj)
+	sb, ok := sinkBindingObj.(*sourcesv1.SinkBinding)
+	assert.True(t, ok)
+	assert.Equal(t, workflow.Namespace, sb.Namespace)
+	assert.Equal(t, "remote-namespace", sb.Spec.Sink.Ref.Namespace)
+	assert.Equal(t, "remote-broker", sb.Spec.Sink.Ref.Name)
+}
+
+func TestEnsureWorkflowSinkBindingWithSinkInDifferentNamespace(t *testing.T) {
+	workflow := test.GetVetEventSonataFlow(t.Name())
+	workflow.Spec.Sink = &duckv1.Destination{
+		Ref: &duckv1.KReference{
+			Name:       "foreign-broker",
+			Namespace:  "foreign-namespace",
+			APIVersion: "eventing.knative.dev/v1",
+			Kind:       "Broker",
+		},
+	}
+	plf := test.GetBasePlatform()
+
+	sinkBindingObj, err := SinkBindingCreator(workflow, plf)
+	assert.NoError(t, err)
+	assert.NotNil(t, sinkBindingObj)
+	sb, ok := sinkBindingObj.(*sourcesv1.SinkBinding)
+	assert.True(t, ok)
+	assert.Equal(t, workflow.Namespace, sb.Namespace)
+	assert.Equal(t, "foreign-namespace", sb.Spec.Sink.Ref.Namespace)
+	assert.Equal(t, "foreign-broker", sb.Spec.Sink.Ref.Name)
 }
 
 func TestEnsureWorkflowTriggersWithWorkflowBrokerAreCreated(t *testing.T) {
