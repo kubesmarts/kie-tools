@@ -25,6 +25,9 @@ import (
 	"strings"
 
 	policyv1 "k8s.io/api/policy/v1"
+	"k8s.io/klog/v2"
+
+	"github.com/apache/incubator-kie-tools/packages/sonataflow-operator/log"
 
 	"github.com/apache/incubator-kie-tools/packages/sonataflow-operator/internal/controller/profiles"
 
@@ -383,6 +386,15 @@ func TriggersCreator(workflow *operatorapi.SonataFlow, plf *operatorapi.SonataFl
 		}
 		if brokerRef == nil || !knative.IsKnativeBroker(brokerRef) {
 			// No broker configured for the eventType. Skip and will not create trigger for it.
+			continue
+		}
+		if !knative.IsSameNamespace(brokerRef.Namespace, workflow.Namespace) {
+			klog.V(log.I).InfoS("Skipping Knative Trigger creation for workflow in a different namespace than the broker",
+				"workflow", workflow.Name,
+				"workflowNamespace", workflow.Namespace,
+				"broker", brokerRef.Name,
+				"brokerNamespace", brokerRef.Namespace,
+				"eventType", event.Type)
 			continue
 		}
 		if _, err := knative.ValidateBroker(brokerRef.Name, brokerRef.Namespace); err != nil {

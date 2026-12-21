@@ -26,6 +26,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
+	"k8s.io/apimachinery/pkg/api/errors"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/client-go/rest"
 	"k8s.io/client-go/tools/record"
@@ -1049,6 +1051,192 @@ func TestSonataFlowPlatformController(t *testing.T) {
 		assert.NotNil(t, sinkBinding.Spec.Sink)
 		assert.NotNil(t, sinkBinding.Spec.Sink.Ref)
 		assert.Equal(t, sinkBinding.Spec.Sink.Ref.Name, brokerNameJobsServiceSink)
+	})
+
+	t.Run("verify that knative resources creation with foreign dataIndex.source creates no Data Index Triggers", func(t *testing.T) {
+		namespace := t.Name()
+
+		ksp := test.GetBasePlatformWithBrokerInReadyPhase(namespace)
+		brokerName := "default"
+		broker := test.GetDefaultBroker(namespace)
+		brokerDataIndexSource := test.GetDefaultBroker("other-namespace")
+		brokerDataIndexSource.Name = "broker-di-source"
+
+		ksp.Spec.Services.DataIndex.Source = &duckv1.Destination{
+			Ref: &duckv1.KReference{
+				Name:       "broker-di-source",
+				Namespace:  "other-namespace",
+				APIVersion: "eventing.knative.dev/v1",
+				Kind:       "Broker",
+			},
+		}
+
+		cl := test.NewKogitoClientBuilderWithOpenShift().WithRuntimeObjects(ksp, broker, brokerDataIndexSource).WithStatusSubresource(ksp, broker, brokerDataIndexSource).Build()
+		utils.SetClient(cl)
+		utils.SetDiscoveryClient(test.CreateFakeKnativeAndMonitoringDiscoveryClient())
+		r := &SonataFlowPlatformReconciler{cl, cl, cl.Scheme(), &rest.Config{}, &record.FakeRecorder{}}
+
+		req := reconcile.Request{
+			NamespacedName: types.NamespacedName{
+				Name:      ksp.Name,
+				Namespace: ksp.Namespace,
+			},
+		}
+		_, err := r.Reconcile(context.TODO(), req)
+		if err != nil && err.Error() != "waiting for K_SINK injection for service sonataflow-platform-jobs-service to complete" {
+			t.Fatalf("reconcile: (%v)", err)
+		}
+
+		// Verify that Data Index triggers are NOT created
+		trigger := &eventingv1.Trigger{}
+		err = cl.Get(context.TODO(), types.NamespacedName{Name: kmeta.ChildName("data-index-process-error-", string(ksp.GetUID())), Namespace: "other-namespace"}, trigger)
+		assert.True(t, errors.IsNotFound(err))
+
+		// Jobs Service triggers using the local default broker are still created
+		validateTrigger(t, cl, "jobs-service-create-job-", ksp.Namespace, ksp, trigger)
+		assert.Equal(t, trigger.Spec.Broker, brokerName)
+	})
+
+	t.Run("verify that knative resources creation with foreign jobService.source skips job triggers but foreign jobService.sink creates SinkBinding", func(t *testing.T) {
+		namespace := t.Name()
+
+		ksp := test.GetBasePlatformWithBrokerInReadyPhase(namespace)
+		broker := test.GetDefaultBroker(namespace)
+		brokerJobsSource := test.GetDefaultBroker("foreign-ns")
+		brokerJobsSource.Name = "broker-jobs-source"
+
+		ksp.Spec.Services.JobService.Source = &duckv1.Destination{
+			Ref: &duckv1.KReference{
+				Name:       "broker-jobs-source",
+				Namespace:  "foreign-ns",
+				APIVersion: "eventing.knative.dev/v1",
+				Kind:       "Broker",
+			},
+		}
+		ksp.Spec.Services.JobService.Sink = &duckv1.Destination{
+			Ref: &duckv1.KReference{
+				Name:       "broker-jobs-sink",
+				Namespace:  "foreign-ns",
+				APIVersion: "eventing.knative.dev/v1",
+				Kind:       "Broker",
+			},
+		}
+
+		cl := test.NewKogitoClientBuilderWithOpenShift().WithRuntimeObjects(ksp, broker, brokerJobsSource).WithStatusSubresource(ksp, broker, brokerJobsSource).Build()
+		utils.SetClient(cl)
+		utils.SetDiscoveryClient(test.CreateFakeKnativeAndMonitoringDiscoveryClient())
+		r := &SonataFlowPlatformReconciler{cl, cl, cl.Scheme(), &rest.Config{}, &record.FakeRecorder{}}
+
+		req := reconcile.Request{
+			NamespacedName: types.NamespacedName{
+				Name:      ksp.Name,
+				Namespace: ksp.Namespace,
+			},
+		}
+		_, err := r.Reconcile(context.TODO(), req)
+		if err != nil && err.Error() != "waiting for K_SINK injection for service sonataflow-platform-jobs-service to complete" {
+			t.Fatalf("reconcile: (%v)", err)
+		}
+
+		// Verify Job Service triggers were skipped
+		trigger := &eventingv1.Trigger{}
+		err = cl.Get(context.TODO(), types.NamespacedName{Name: kmeta.ChildName("jobs-service-create-job-", string(ksp.GetUID())), Namespace: "foreign-ns"}, trigger)
+		assert.True(t, errors.IsNotFound(err))
+
+		// Verify SinkBinding was created in platform's namespace pointing to the foreign sink broker
+		sinkBinding := &sourcesv1.SinkBinding{}
+		assert.NoError(t, cl.Get(context.TODO(), types.NamespacedName{Name: "sonataflow-platform-jobs-service-sb", Namespace: ksp.Namespace}, sinkBinding))
+		assert.Equal(t, "foreign-ns", sinkBinding.Spec.Sink.Ref.Namespace)
+		assert.Equal(t, "broker-jobs-sink", sinkBinding.Spec.Sink.Ref.Name)
+	})
+
+	t.Run("verify that knative resources creation with foreign default eventing.broker creates no triggers for either service", func(t *testing.T) {
+		namespace := t.Name()
+
+		ksp := test.GetBasePlatformWithBrokerInReadyPhase(namespace)
+		ksp.Spec.Eventing.Broker.Ref.Namespace = "remote-ns"
+		ksp.Spec.Services.DataIndex.Source = nil
+		ksp.Spec.Services.JobService.Source = nil
+		ksp.Spec.Services.JobService.Sink = nil
+
+		broker := test.GetDefaultBroker("remote-ns")
+
+		cl := test.NewKogitoClientBuilderWithOpenShift().WithRuntimeObjects(ksp, broker).WithStatusSubresource(ksp, broker).Build()
+		utils.SetClient(cl)
+		utils.SetDiscoveryClient(test.CreateFakeKnativeAndMonitoringDiscoveryClient())
+		r := &SonataFlowPlatformReconciler{cl, cl, cl.Scheme(), &rest.Config{}, &record.FakeRecorder{}}
+
+		req := reconcile.Request{
+			NamespacedName: types.NamespacedName{
+				Name:      ksp.Name,
+				Namespace: ksp.Namespace,
+			},
+		}
+		_, err := r.Reconcile(context.TODO(), req)
+		if err != nil && err.Error() != "waiting for K_SINK injection for service sonataflow-platform-jobs-service to complete" {
+			t.Fatalf("reconcile: (%v)", err)
+		}
+
+		// No triggers in remote-ns or local namespace
+		trigger := &eventingv1.Trigger{}
+		err = cl.Get(context.TODO(), types.NamespacedName{Name: kmeta.ChildName("data-index-process-error-", string(ksp.GetUID())), Namespace: "remote-ns"}, trigger)
+		assert.True(t, errors.IsNotFound(err))
+		err = cl.Get(context.TODO(), types.NamespacedName{Name: kmeta.ChildName("jobs-service-create-job-", string(ksp.GetUID())), Namespace: "remote-ns"}, trigger)
+		assert.True(t, errors.IsNotFound(err))
+
+		// SinkBinding for jobs-service is still created
+		sinkBinding := &sourcesv1.SinkBinding{}
+		assert.NoError(t, cl.Get(context.TODO(), types.NamespacedName{Name: "sonataflow-platform-jobs-service-sb", Namespace: ksp.Namespace}, sinkBinding))
+		assert.Equal(t, "remote-ns", sinkBinding.Spec.Sink.Ref.Namespace)
+	})
+
+	t.Run("verify that legacy foreign triggers in status.triggers are preserved on reconcile and deleted on platform deletion", func(t *testing.T) {
+		namespace := t.Name()
+
+		ksp := test.GetBasePlatformWithBrokerInReadyPhase(namespace)
+		ksp.Finalizers = append(ksp.Finalizers, constants.TriggerFinalizer)
+		ksp.Status.Triggers = []v1alpha08.SonataFlowPlatformTriggerRef{
+			{Name: "legacy-trigger-1", Namespace: "legacy-ns"},
+		}
+
+		legacyTrigger := &eventingv1.Trigger{
+			ObjectMeta: metav1.ObjectMeta{
+				Name:      "legacy-trigger-1",
+				Namespace: "legacy-ns",
+			},
+		}
+		broker := test.GetDefaultBroker(namespace)
+
+		cl := test.NewKogitoClientBuilderWithOpenShift().WithRuntimeObjects(ksp, broker, legacyTrigger).WithStatusSubresource(ksp, broker, legacyTrigger).Build()
+		utils.SetClient(cl)
+		utils.SetDiscoveryClient(test.CreateFakeKnativeAndMonitoringDiscoveryClient())
+		r := &SonataFlowPlatformReconciler{cl, cl, cl.Scheme(), &rest.Config{}, &record.FakeRecorder{}}
+
+		req := reconcile.Request{
+			NamespacedName: types.NamespacedName{
+				Name:      ksp.Name,
+				Namespace: ksp.Namespace,
+			},
+		}
+		_, err := r.Reconcile(context.TODO(), req)
+		if err != nil && err.Error() != "waiting for K_SINK injection for service sonataflow-platform-jobs-service to complete" {
+			t.Fatalf("reconcile: (%v)", err)
+		}
+
+		// Legacy trigger still exists
+		trig := &eventingv1.Trigger{}
+		assert.NoError(t, cl.Get(context.TODO(), types.NamespacedName{Name: "legacy-trigger-1", Namespace: "legacy-ns"}, trig))
+
+		// Refresh ksp from client before cleanup
+		assert.NoError(t, cl.Get(context.TODO(), types.NamespacedName{Name: ksp.Name, Namespace: ksp.Namespace}, ksp))
+
+		// Trigger cleanup deletes the legacy trigger and removes finalizer
+		err = r.cleanupTriggers(context.TODO(), ksp)
+		assert.NoError(t, err)
+
+		err = cl.Get(context.TODO(), types.NamespacedName{Name: "legacy-trigger-1", Namespace: "legacy-ns"}, trig)
+		assert.True(t, errors.IsNotFound(err))
+		assert.NotContains(t, ksp.Finalizers, constants.TriggerFinalizer)
 	})
 }
 
