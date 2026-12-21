@@ -26,12 +26,16 @@ import (
 	"k8s.io/client-go/rest"
 
 	"github.com/stretchr/testify/assert"
+	"k8s.io/apimachinery/pkg/api/errors"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/types"
+	eventingv1 "knative.dev/eventing/pkg/apis/eventing/v1"
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
 	"github.com/apache/incubator-kie-tools/packages/sonataflow-operator/api"
 
+	"github.com/apache/incubator-kie-tools/packages/sonataflow-operator/internal/controller/profiles/common/constants"
 	"github.com/apache/incubator-kie-tools/packages/sonataflow-operator/test"
 
 	"github.com/apache/incubator-kie-tools/packages/sonataflow-operator/api/v1alpha08"
@@ -142,5 +146,52 @@ func TestSonataFlowController(t *testing.T) {
 
 		assert.Equal(t, ksp.Name, afterReconcileWorkflow.Status.Platform.Name)
 		assert.Equal(t, ksp.Namespace, afterReconcileWorkflow.Status.Platform.Namespace)
+	})
+
+	t.Run("verify that legacy foreign triggers in workflow status.triggers are preserved on reconcile and deleted on workflow deletion", func(t *testing.T) {
+		namespace := t.Name()
+		ksw := test.GetBaseSonataFlow(namespace)
+		replicas := int32(1)
+		ksw.Spec.PodTemplate.Replicas = &replicas
+		ksw.SetFinalizers([]string{constants.TriggerFinalizer})
+		ksw.Status.Triggers = []v1alpha08.SonataFlowTriggerRef{
+			{Name: "legacy-wf-trigger-1", Namespace: "legacy-wf-ns"},
+		}
+
+		legacyTrigger := &eventingv1.Trigger{
+			ObjectMeta: metav1.ObjectMeta{
+				Name:      "legacy-wf-trigger-1",
+				Namespace: "legacy-wf-ns",
+			},
+		}
+		ksp := test.GetBasePlatformInReadyPhase(namespace)
+		objs := []runtime.Object{ksw, ksp, legacyTrigger}
+
+		cl := test.NewKogitoClientBuilderWithOpenShift().WithRuntimeObjects(objs...).WithStatusSubresource(ksw, ksp, legacyTrigger).Build()
+		r := &SonataFlowReconciler{Client: cl, Scheme: cl.Scheme(), Config: &rest.Config{}, Recorder: test.NewFakeRecorder()}
+
+		req := reconcile.Request{
+			NamespacedName: types.NamespacedName{
+				Name:      ksw.Name,
+				Namespace: ksw.Namespace,
+			},
+		}
+		_, err := r.Reconcile(context.TODO(), req)
+		assert.NoError(t, err)
+
+		// Legacy trigger still exists
+		trig := &eventingv1.Trigger{}
+		assert.NoError(t, cl.Get(context.TODO(), types.NamespacedName{Name: "legacy-wf-trigger-1", Namespace: "legacy-wf-ns"}, trig))
+
+		// Refresh workflow from client before cleanup
+		assert.NoError(t, cl.Get(context.TODO(), req.NamespacedName, ksw))
+
+		// cleanupTriggers deletes the legacy trigger and removes the finalizer
+		err = r.cleanupTriggers(context.TODO(), ksw)
+		assert.NoError(t, err)
+
+		err = cl.Get(context.TODO(), types.NamespacedName{Name: "legacy-wf-trigger-1", Namespace: "legacy-wf-ns"}, trig)
+		assert.True(t, errors.IsNotFound(err))
+		assert.NotContains(t, ksw.Finalizers, constants.TriggerFinalizer)
 	})
 }

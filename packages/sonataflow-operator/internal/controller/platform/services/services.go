@@ -26,6 +26,9 @@ import (
 	"github.com/apache/incubator-kie-tools/packages/sonataflow-operator/api/version"
 
 	appsv1 "k8s.io/api/apps/v1"
+	"k8s.io/klog/v2"
+
+	"github.com/apache/incubator-kie-tools/packages/sonataflow-operator/log"
 
 	"github.com/imdario/mergo"
 	"github.com/magiconair/properties"
@@ -542,7 +545,7 @@ func (j *JobServiceHandler) GenerateServiceProperties() (*properties.Properties,
 	props.Set(constants.JobServiceLeaderLivenessSmallRyeHealthProperty, "true")
 	props.Set(constants.JobServiceLeaderCheckExpirationInSeconds, constants.DefaultJobServiceLeaderCheckExpirationInSeconds)
 
-	if j.GetServiceSource() == nil {
+	if j.GetServiceSink() == nil {
 		props.Set(constants.JobServiceKSinkInjectionHealthCheck, "false")
 	} else {
 		props.Set(constants.JobServiceKSinkInjectionHealthCheck, "true")
@@ -550,7 +553,7 @@ func (j *JobServiceHandler) GenerateServiceProperties() (*properties.Properties,
 
 	if isDataIndexEnabled(j.platform) {
 		props.Set(constants.JobServiceStatusChangeEvents, "true")
-		if j.GetServiceSource() == nil {
+		if j.GetServiceSink() == nil {
 			di := NewDataIndexHandler(j.platform)
 			props.Set(constants.JobServiceStatusChangeEventsURL, di.GetLocalServiceBaseUrl()+"/jobs")
 		} else {
@@ -697,6 +700,14 @@ func (d *DataIndexHandler) GenerateKnativeResources(platform *operatorapi.Sonata
 	if len(namespace) == 0 {
 		namespace = platform.Namespace
 	}
+	if !knative.IsSameNamespace(namespace, platform.Namespace) {
+		klog.V(log.I).InfoS("Skipping Knative Trigger creation for service in a different namespace than the broker",
+			"service", d.GetServiceName(),
+			"platformNamespace", platform.Namespace,
+			"broker", brokerName,
+			"brokerNamespace", namespace)
+		return nil, nil, nil
+	}
 	var brokerObject *eventingv1.Broker
 	var err error
 	if brokerObject, err = knative.ValidateBroker(brokerName, namespace); err != nil {
@@ -752,74 +763,82 @@ func (j *JobServiceHandler) GenerateKnativeResources(platform *operatorapi.Sonat
 		if len(namespace) == 0 {
 			namespace = platform.Namespace
 		}
-		var brokerObject *eventingv1.Broker
-		var err error
-		if brokerObject, err = knative.ValidateBroker(brokerName, namespace); err != nil {
-			event := &corev1.Event{
-				Type:    corev1.EventTypeWarning,
-				Reason:  WaitingKnativeEventing,
-				Message: fmt.Sprintf("%s for service: %s", err.Error(), j.GetServiceName()),
+		if !knative.IsSameNamespace(namespace, platform.Namespace) {
+			klog.V(log.I).InfoS("Skipping Knative Trigger creation for service in a different namespace than the broker",
+				"service", j.GetServiceName(),
+				"platformNamespace", platform.Namespace,
+				"broker", brokerName,
+				"brokerNamespace", namespace)
+		} else {
+			var brokerObject *eventingv1.Broker
+			var err error
+			if brokerObject, err = knative.ValidateBroker(brokerName, namespace); err != nil {
+				event := &corev1.Event{
+					Type:    corev1.EventTypeWarning,
+					Reason:  WaitingKnativeEventing,
+					Message: fmt.Sprintf("%s for service: %s", err.Error(), j.GetServiceName()),
+				}
+				return nil, event, err
 			}
-			return nil, event, err
+			annotations := make(map[string]string)
+			addTriggerAnnotations(knative.GetBrokerClass(brokerObject), annotations)
+			jobCreateTrigger := &eventingv1.Trigger{
+				ObjectMeta: metav1.ObjectMeta{
+					Name:        kmeta.ChildName("jobs-service-create-job-", string(platform.GetUID())),
+					Namespace:   namespace,
+					Labels:      lbl,
+					Annotations: annotations,
+				},
+				Spec: eventingv1.TriggerSpec{
+					Broker: brokerName,
+					Filter: &eventingv1.TriggerFilter{
+						Attributes: eventingv1.TriggerFilterAttributes{
+							"type": "job.create",
+						},
+					},
+					Subscriber: duckv1.Destination{
+						Ref: &duckv1.KReference{
+							Name:       j.GetServiceName(),
+							Namespace:  platform.Namespace,
+							APIVersion: "v1",
+							Kind:       "Service",
+						},
+						URI: &apis.URL{
+							Path: constants.JobServiceJobEventsPath,
+						},
+					},
+				},
+			}
+			resultObjs = append(resultObjs, jobCreateTrigger)
+			jobDeleteTrigger := &eventingv1.Trigger{
+				ObjectMeta: metav1.ObjectMeta{
+					Name:        kmeta.ChildName("jobs-service-delete-job-", string(platform.GetUID())),
+					Namespace:   namespace,
+					Labels:      lbl,
+					Annotations: annotations,
+				},
+				Spec: eventingv1.TriggerSpec{
+					Broker: brokerName,
+					Filter: &eventingv1.TriggerFilter{
+						Attributes: eventingv1.TriggerFilterAttributes{
+							"type": "job.delete",
+						},
+					},
+					Subscriber: duckv1.Destination{
+						Ref: &duckv1.KReference{
+							Name:       j.GetServiceName(),
+							Namespace:  platform.Namespace,
+							APIVersion: "v1",
+							Kind:       "Service",
+						},
+						URI: &apis.URL{
+							Path: constants.JobServiceJobEventsPath,
+						},
+					},
+				},
+			}
+			resultObjs = append(resultObjs, jobDeleteTrigger)
 		}
-		annotations := make(map[string]string)
-		addTriggerAnnotations(knative.GetBrokerClass(brokerObject), annotations)
-		jobCreateTrigger := &eventingv1.Trigger{
-			ObjectMeta: metav1.ObjectMeta{
-				Name:        kmeta.ChildName("jobs-service-create-job-", string(platform.GetUID())),
-				Namespace:   namespace,
-				Labels:      lbl,
-				Annotations: annotations,
-			},
-			Spec: eventingv1.TriggerSpec{
-				Broker: brokerName,
-				Filter: &eventingv1.TriggerFilter{
-					Attributes: eventingv1.TriggerFilterAttributes{
-						"type": "job.create",
-					},
-				},
-				Subscriber: duckv1.Destination{
-					Ref: &duckv1.KReference{
-						Name:       j.GetServiceName(),
-						Namespace:  platform.Namespace,
-						APIVersion: "v1",
-						Kind:       "Service",
-					},
-					URI: &apis.URL{
-						Path: constants.JobServiceJobEventsPath,
-					},
-				},
-			},
-		}
-		resultObjs = append(resultObjs, jobCreateTrigger)
-		jobDeleteTrigger := &eventingv1.Trigger{
-			ObjectMeta: metav1.ObjectMeta{
-				Name:        kmeta.ChildName("jobs-service-delete-job-", string(platform.GetUID())),
-				Namespace:   namespace,
-				Labels:      lbl,
-				Annotations: annotations,
-			},
-			Spec: eventingv1.TriggerSpec{
-				Broker: brokerName,
-				Filter: &eventingv1.TriggerFilter{
-					Attributes: eventingv1.TriggerFilterAttributes{
-						"type": "job.delete",
-					},
-				},
-				Subscriber: duckv1.Destination{
-					Ref: &duckv1.KReference{
-						Name:       j.GetServiceName(),
-						Namespace:  platform.Namespace,
-						APIVersion: "v1",
-						Kind:       "Service",
-					},
-					URI: &apis.URL{
-						Path: constants.JobServiceJobEventsPath,
-					},
-				},
-			},
-		}
-		resultObjs = append(resultObjs, jobDeleteTrigger)
 	}
 	if sink != nil {
 		sinkBinding := &sourcesv1.SinkBinding{
