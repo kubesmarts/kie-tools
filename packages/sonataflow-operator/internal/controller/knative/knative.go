@@ -235,6 +235,52 @@ func IsKnativeBroker(kRef *duckv1.KReference) bool {
 	return kRef.APIVersion == knativeEventingAPIVersion && kRef.Kind == knativeBrokerKind
 }
 
+// IsSameNamespace returns true if refNamespace is empty or equal to ownerNamespace.
+func IsSameNamespace(refNamespace, ownerNamespace string) bool {
+	return len(refNamespace) == 0 || refNamespace == ownerNamespace
+}
+
+// LogLegacyForeignTrigger logs a warning if a trigger in status.triggers has a namespace different from the owner's namespace,
+// indicating that the trigger is no longer managed by the operator.
+func LogLegacyForeignTrigger(resourceKind, resourceName, resourceNamespace, triggerName, triggerNamespace string) {
+	if !IsSameNamespace(triggerNamespace, resourceNamespace) {
+		klog.V(log.W).InfoS("Legacy cross-namespace Knative Trigger is no longer managed by the operator and will not be updated",
+			"resourceKind", resourceKind,
+			"resourceName", resourceName,
+			"resourceNamespace", resourceNamespace,
+			"triggerName", triggerName,
+			"triggerNamespace", triggerNamespace)
+	}
+}
+
+// LogLegacyWorkflowTriggers logs warnings for any legacy foreign-namespace triggers in the workflow's status.triggers.
+func LogLegacyWorkflowTriggers(workflow *operatorapi.SonataFlow) {
+	if workflow == nil {
+		return
+	}
+	kind := workflow.Kind
+	if len(kind) == 0 {
+		kind = "SonataFlow"
+	}
+	for _, t := range workflow.Status.Triggers {
+		LogLegacyForeignTrigger(kind, workflow.Name, workflow.Namespace, t.Name, t.Namespace)
+	}
+}
+
+// LogLegacyPlatformTriggers logs warnings for any legacy foreign-namespace triggers in the platform's status.triggers.
+func LogLegacyPlatformTriggers(platform *operatorapi.SonataFlowPlatform) {
+	if platform == nil {
+		return
+	}
+	kind := platform.Kind
+	if len(kind) == 0 {
+		kind = operatorapi.SonataFlowPlatformKind
+	}
+	for _, t := range platform.Status.Triggers {
+		LogLegacyForeignTrigger(kind, platform.Name, platform.Namespace, t.Name, t.Namespace)
+	}
+}
+
 func SaveKnativeData(dest *corev1.PodSpec, source *corev1.PodSpec) {
 	for _, volume := range source.Volumes {
 		if volume.Name == knativeBundleVolume {

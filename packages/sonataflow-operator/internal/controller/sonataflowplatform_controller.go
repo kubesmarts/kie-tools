@@ -149,6 +149,9 @@ func (r *SonataFlowPlatformReconciler) Reconcile(ctx context.Context, req reconc
 		return reconcile.Result{}, nil
 	}
 
+	// Warn about legacy cross-namespace Triggers on every reconcile, whatever the platform state is.
+	knative.LogLegacyPlatformTriggers(&instance)
+
 	if monitoring.IsMonitoringEnabled(&instance) {
 		monitoringAvail, err := monitoring.GetPrometheusAvailability(r.Config)
 		if err != nil {
