@@ -23,6 +23,8 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 
+	duckv1 "knative.dev/pkg/apis/duck/v1"
+
 	operatorapi "github.com/apache/incubator-kie-tools/packages/sonataflow-operator/api/v1alpha08"
 
 	"github.com/magiconair/properties"
@@ -75,6 +77,12 @@ var _ = Describe("PlatformServiceHandler properties", func() {
 				Entry("with both services with enabled field set to true and postgreSQL persistence for both",
 					generatePlatform(setJobServiceEnabledValue(&enabled), setDataIndexEnabledValue(&enabled), setPlatformName("foo"), setPlatformNamespace("default"), setJobServiceJDBC("jdbc:postgresql://postgres:5432/sonataflow?currentSchema=myschema"), setDataIndexJDBC("jdbc:postgresql://postgres:5432/sonataflow?currentSchema=myschema")),
 					generateJobServiceDeploymentWithDataIndexAndPostgreSQLProperties()),
+				Entry("with jobService sink configured and dataIndex enabled",
+					generatePlatform(setJobServiceEnabledValue(&enabled), setDataIndexEnabledValue(&enabled), setPlatformName("foo"), setPlatformNamespace("default"), setJobServiceSink(&duckv1.Destination{Ref: &duckv1.KReference{Name: "my-broker", Namespace: "default", APIVersion: "eventing.knative.dev/v1", Kind: "Broker"}})),
+					generateJobServiceDeploymentWithDataIndexAndSinkProperties()),
+				Entry("with jobService source configured, no sink, no platform broker and dataIndex enabled",
+					generatePlatform(setJobServiceEnabledValue(&enabled), setDataIndexEnabledValue(&enabled), setPlatformName("foo"), setPlatformNamespace("default"), setJobServiceSource(&duckv1.Destination{Ref: &duckv1.KReference{Name: "my-broker", Namespace: "default", APIVersion: "eventing.knative.dev/v1", Kind: "Broker"}})),
+					generateJobServiceDeploymentWithDataIndexAndEphemeralProperties()),
 			)
 
 			DescribeTable("Data Index", func(plfm *operatorapi.SonataFlowPlatform, expectedProperties *properties.Properties) {
@@ -172,6 +180,25 @@ func generateJobServiceDeploymentWithDataIndexAndPostgreSQLProperties() *propert
 	return p
 }
 
+func generateJobServiceDeploymentWithDataIndexAndSinkProperties() *properties.Properties {
+	p := properties.NewProperties()
+	p.Set("kogito.service.url", "http://foo-jobs-service.default")
+	p.Set("kogito.jobs-service.http.job-status-change-events", "true")
+	p.Set("mp.messaging.outgoing.kogito-job-service-job-status-events-http.url", "${K_SINK}")
+	p.Set("mp.messaging.outgoing.kogito-job-service-job-status-events-http.connector", "quarkus-http")
+	p.Set("mp.messaging.outgoing.kogito-job-service-job-status-events-http.method", "POST")
+	p.Set("quarkus.devservices.enabled", "false")
+	p.Set("quarkus.http.host", "0.0.0.0")
+	p.Set("quarkus.http.port", "8080")
+	p.Set("quarkus.kogito.devservices.enabled", "false")
+	p.Set(`quarkus.smallrye-health.check."org.kie.kogito.jobs.service.messaging.http.health.knative.KSinkInjectionHealthCheck".enabled`, "true")
+	p.Set(`quarkus.smallrye-health.check."io.quarkus.kafka.client.health.KafkaHealthCheck".enabled`, "false")
+	p.Set(`quarkus.smallrye-health.check."org.kie.kogito.jobs.service.management.JobServiceLeaderLivenessHealthCheck".enabled`, "true")
+	p.Set("kogito.jobs-service.management.leader-check.expiration-in-seconds", "60")
+	p.Sort()
+	return p
+}
+
 type plfmOptionFn func(p *operatorapi.SonataFlowPlatform)
 
 func generatePlatform(opts ...plfmOptionFn) *operatorapi.SonataFlowPlatform {
@@ -255,6 +282,30 @@ func setJobServiceJDBC(jdbc string) plfmOptionFn {
 			p.Spec.Services.JobService.Persistence.PostgreSQL = &operatorapi.PersistencePostgreSQL{}
 		}
 		p.Spec.Services.JobService.Persistence.PostgreSQL.JdbcUrl = jdbc
+	}
+}
+
+func setJobServiceSink(dest *duckv1.Destination) plfmOptionFn {
+	return func(p *operatorapi.SonataFlowPlatform) {
+		if p.Spec.Services == nil {
+			p.Spec.Services = &operatorapi.ServicesPlatformSpec{}
+		}
+		if p.Spec.Services.JobService == nil {
+			p.Spec.Services.JobService = &operatorapi.JobServiceServiceSpec{}
+		}
+		p.Spec.Services.JobService.Sink = dest
+	}
+}
+
+func setJobServiceSource(dest *duckv1.Destination) plfmOptionFn {
+	return func(p *operatorapi.SonataFlowPlatform) {
+		if p.Spec.Services == nil {
+			p.Spec.Services = &operatorapi.ServicesPlatformSpec{}
+		}
+		if p.Spec.Services.JobService == nil {
+			p.Spec.Services.JobService = &operatorapi.JobServiceServiceSpec{}
+		}
+		p.Spec.Services.JobService.Source = dest
 	}
 }
 

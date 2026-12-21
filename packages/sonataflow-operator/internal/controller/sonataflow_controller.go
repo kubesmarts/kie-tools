@@ -171,6 +171,8 @@ func (r *SonataFlowReconciler) Reconcile(ctx context.Context, req ctrl.Request) 
 		klog.V(log.I).InfoS("Ignoring request because resource is not assigned to current operator")
 		return reconcile.Result{}, nil
 	}
+	// Profile independent: warn about legacy cross-namespace Triggers on every reconcile.
+	knative.LogLegacyWorkflowTriggers(workflow)
 	return profilesfactory.NewReconciler(r.Client, r.Config, r.Recorder, workflow).Reconcile(ctx, workflow)
 }
 
